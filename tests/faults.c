@@ -1,16 +1,18 @@
-/* Host-side fault injection around real state, recipe and execution code.
+/* CP/M-86 fault injection around real state, recipe and execution code.
  * Run only in a disposable directory (tests/regression.py does this). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef MAKE_HOST_TEST
-#include <unistd.h>
-#include <sys/resource.h>
-#include <signal.h>
-#else
 extern int unlink();
-#endif
+
 #include "make.h"
+
+static int fail_flush;
+
+int test_flush(FILE *fp)
+{
+    return fail_flush ? EOF : fflush(fp);
+}
 
 static make_graph_t graph;
 static make_state_t state;
@@ -63,9 +65,6 @@ int sub_append(char *command)
 int sub_close(void) { return fail_close ? -1 : 0; }
 int sub_abort(void) { aborted++; if(fail_abort) return -1; pending = base; return 0; }
 int getppriority(void) { return parent_priority; }
-#ifdef MAKE_HOST_TEST
-int getusr(void) { return 1; }
-#endif
 int test_bdos(int fn, int dx) {
     if(fn==6 && dx==255) {
         if(!make_file_exists("make.sta") || !make_file_exists("make.bak") ||
@@ -159,9 +158,6 @@ int main(void)
     make_state_t loaded;
     FILE *fp;
     int i;
-#ifdef MAKE_HOST_TEST
-    struct rlimit original_limit, short_limit;
-#endif
     setup();
     require(submit() == 0, "submit succeeds");
     require(pending == 7 && !make_file_exists("result.o") && make_file_exists("make.bak"), "output preserved before submit");
@@ -235,15 +231,9 @@ int main(void)
     output("PARTIAL");
     require(make_abort_target(&state) == 0 && old_output(), "reset restores old output over partial output");
     setup();
-#ifdef MAKE_HOST_TEST
-    require(getrlimit(RLIMIT_FSIZE, &original_limit) == 0, "read file size limit");
-    short_limit = original_limit;
-    short_limit.rlim_cur = 1;
-    signal(SIGXFSZ, SIG_IGN);
-    require(setrlimit(RLIMIT_FSIZE, &short_limit) == 0, "inject short state write");
+    fail_flush = 1;
     require(real_state_save(&state, "make.sta") < 0, "buffered state write errors detected");
-    require(setrlimit(RLIMIT_FSIZE, &original_limit) == 0, "restore file size limit");
-#endif
+    fail_flush = 0;
     fp = fopen("make.sta", "w");
     fputs("makefile=build.mk\ncount=0\n", fp); fclose(fp);
     require(state_load(&loaded, "make.sta") < 0, "legacy/truncated state rejected");

@@ -153,16 +153,19 @@ built here:
 | `ndbm.h` | cpm86-ports | Header used at compile time |
 
 ```sh
-make          # builds ts.cmd and make.cmd
-make test-local # runs isolated regression and fault-injection checks
-make test       # runs those checks, then launches the CP/M emulator
-make clean    # removes all generated files
+make            # build MAKE.CMD, TS.CMD and CCPMEXEC.CMD
+make test       # run the CP/M-86 regressions under emu2
+make dist       # package the three commands and demo files in make.zip
+make cpmtest    # interactive CP/M-86 session under PCE
+make ccpmtest   # interactive Concurrent CP/M-86 session under PCE
+make dosplustest # interactive DOS Plus session under PCE
 ```
 
-The local tests also require Python 3 and a host C compiler (`cc`, or
-`CC_HOST`). They run the original checks, 16-bit memory/limit and state-resume
-regressions, and fault-injection harnesses compiled with both the host compiler
-and Aztec. All test files are kept in temporary directories.
+The test runner uses Python 3 and the installed toolchain. The fault-injection
+programs are compiled with Aztec C and run under emu2 in temporary directories.
+The PCE targets use the boot media in `ref/` and firmware in `rom/`.
+Both generated data disks are 320 KiB. The DOS disk preserves the system
+files and boot sector from `ref/dosbase.img`.
 
 ---
 

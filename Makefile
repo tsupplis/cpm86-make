@@ -14,9 +14,6 @@ ts.cmd: ts.o ndbm.lib util.lib
 make.cmd: make.o state.o recipe.o subproc.o subretry.o execproc.o ndbm.lib util.lib
 	$(LD) -o $@ make.o state.o recipe.o subproc.o subretry.o execproc.o ndbm.lib util.lib
 
-prepoch.cmd: prepoch.o util.lib
-	$(LD) -o $@ prepoch.o util.lib
-
 ccpmexec.cmd: ccpmexec.o util.lib Makefile
 	$(LD) -o $@ ccpmexec.o util.lib
 	$(CMDMOD) -f 1=1 $@
@@ -30,7 +27,7 @@ state.o: state.h
 # --------------------------------------------------------------------
 # Binary zip
 # --------------------------------------------------------------------
-DIST_CMD  = ts.cmd make.cmd
+DIST_CMD  = ts.cmd make.cmd ccpmexec.cmd
 DIST_DAT  = part1.txt part2.txt
 DIST_MAK  = demo.mk
 
@@ -50,37 +47,33 @@ make.zip: $(DIST_CMD) $(DIST_DAT) $(DIST_MAK)
 # Clean
 # --------------------------------------------------------------------
 clean:
-	rm -f *.o make.cmd ts.cmd make.zip
+	rm -f *.o $(DIST_CMD) make.zip cpmtest.img
 
 # --------------------------------------------------------------------
 # Test image
 # --------------------------------------------------------------------
-cpmtest.img: ts.cmd make.cmd ccpmexec.cmd demo.mk part1.txt part2.txt startup.0
-	cp cpmbase.img cpmtest.img 
-	cpmcp -f ibmpc-514ss cpmtest.img ts.cmd 0:
-	cpmcp -f ibmpc-514ss cpmtest.img make.cmd 0:
-	cpmcp -f ibmpc-514ss cpmtest.img ccpmexec.cmd 0:
-	cpmcp -f ibmpc-514ss -t cpmtest.img demo.mk 0:makefile
-	cpmcp -f ibmpc-514ss -t cpmtest.img part1.txt 0:
-	cpmcp -f ibmpc-514ss -t cpmtest.img part2.txt 0:
-	cpmls -F -f ibmpc-514ss cpmtest.img
+DISK_INPUTS = $(DIST_CMD) $(DIST_DAT) $(DIST_MAK)
 
-dostest.img: ts.cmd make.cmd ccpmexec.cmd demo.mk part1.txt part2.txt startup.0
-	cp dosbase.img dostest.img 
-	mcopy -i dostest.img ts.cmd ::TS.CMD
-	mcopy -i dostest.img make.cmd ::MAKE.CMD
-	mcopy -i dostest.img ccpmexec.cmd ::CCPMEXEC.CMD
-	mcopy -i dostest.img demo.mk ::MAKEFILE
-	mcopy -i dostest.img part1.txt ::PART1.TXT
-	mcopy -i dostest.img part2.txt ::PART2.TXT
-	mdir -i dostest.img
+cpmtest.img: $(DISK_INPUTS) Makefile diskdefs ref/bootsect.bin ref/loader.bin tools/pack_floppy_320.py tools/pack_floppy_order.py
+	@set -e; work=$$(mktemp -d ./.media.XXXXXXXX); trap 'rm -rf "$$work"' EXIT; \
+	python3 tools/pack_floppy_320.py "$$work/logical.img" --format cpm86-320 --boot ref/bootsect.bin --loader ref/loader.bin; \
+	cpmcp -f cpm86-320 "$$work/logical.img" $(DIST_CMD) 0:; \
+	for file in $(DIST_MAK) $(DIST_DAT); do tr -d '\r' < "$$file" > "$$work/$$file"; done; \
+	cpmcp -t -f cpm86-320 "$$work/logical.img" "$$work/demo.mk" 0:makefile; \
+	cpmcp -t -f cpm86-320 "$$work/logical.img" $(addprefix "$$work/",$(DIST_DAT)) 0:; \
+	python3 tools/pack_floppy_order.py twist "$$work/logical.img" "$$work/physical.img"; \
+	mv "$$work/physical.img" $@
 
-test-local: make.cmd ts.cmd
+dostest.img: $(DISK_INPUTS) Makefile ref/dosbase.img
+	@set -e; work=$$(mktemp -d ./.media.XXXXXXXX); trap 'rm -rf "$$work"' EXIT; \
+	cp ref/dosbase.img "$$work/dos.img"; \
+	mcopy -i "$$work/dos.img" $(DIST_CMD) $(DIST_DAT) ::; \
+	mcopy -i "$$work/dos.img" demo.mk ::MAKEFILE; \
+	mv "$$work/dos.img" $@
+
+.PHONY: test
+test: all check-ccpmexec-tail
 	python3 tests/regression.py
-
-test: 
-	make test-local
-	make cpmtest
 
 cpmtest: cpmtest.img
 	./cpm86
